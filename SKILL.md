@@ -1,14 +1,14 @@
 ---
 name: prompt-forge
-description: Manual reference for the prompt-forge mod, which forges the first prompt of a session, large prompts and every /goal you send into outcome-focused briefs behind an isolated model call. Built on Felix Rieseberg's "How to be more ambitious", the Karpathy guidelines and the BMad Method.
+description: Manual reference for the prompt-forge mod, which forges the prompts a fast model judges would benefit and every /goal you send into outcome-focused briefs behind an isolated model call. Built on Felix Rieseberg's "How to be more ambitious", the Karpathy guidelines and the BMad Method.
 disable-model-invocation: true
 ---
 
 # Prompt forge
 
-Applies when it matters most, and only to what you personally send: the **first prompt of a
-session**, any **large prompt** (50+ words), and **every goal you set with `/goal`**. Do the forge
-first, then act. Everything else runs as typed, with no delay. In a prompt you type: start it with
+Applies when it matters, and only to what you personally send: any **prompt a quick Haiku check
+judges would benefit** from a brief (whatever its size or place in the chat), and **every goal you
+set with `/goal`**. Do the forge first, then act. Everything else runs as typed. In a prompt you type: start it with
 `forge:` to force a full brief, or `raw:` to skip the forge (the prefix is removed). A typed prompt
 that is already simple and clear passes through exactly as typed: one plausible reading, a named
 or obvious target, a checkable "done", no vague qualifier, one deliverable or a question, and
@@ -88,9 +88,12 @@ The raw prompt goes to a tool-less Opus call that has no history and no tools. T
 agent receives **only the forged brief**, never the raw text and never this
 skill (it is hidden from the model; `/prompt-forge` is for you).
 
-- **User prompts:** forged on the first prompt of every session (also after `/clear`, so every
-  new chat) and on any prompt of 50+ words. Your prompt is held; the chat shows "Forging your prompt…", then the full forged prompt (printed by the companion plugin `prompt-forge-view`, since the desktop app draws command output but not plugin notices), then the brief is sent as the next message; your original wording stays in the record as a notice the model never reads. Prompts with images are rewritten in place instead. Only prompts the engine stamps as yours are forged (typed at the prompt, the desktop app included; Remote Control; Slack): `claude -p` runs, the app's own events, schedules, task notices, other sessions and plugins pass untouched with no model call. A `<system-reminder>` the app attaches to your message reaches the agent intact and is not counted as your words. A status line shows "forging…"
-  while it runs (up to a minute or two). Skipped: slash commands, first prompts under four words, prompts over 24k
+- **User prompts:** each prompt you type of three words or more first goes to one short call to a
+  small, fast model (Haiku) that answers FORGE or PASS: would a brief change the result? It is
+  judged by meaning, never by size or by being the first message. PASS sends it as typed; FORGE
+  sends it on to the Opus forge, which still has its own simple-request gate. If the check fails,
+  prompts of 50+ words are forged and shorter ones pass. Your prompt is held; the chat shows "Forging your prompt…", then the full forged prompt (printed by the companion plugin `prompt-forge-view`, since the desktop app draws command output but not plugin notices), then the brief is sent as the next message; your original wording stays in the record as a notice the model never reads. Prompts with images are rewritten in place instead. Only prompts the engine stamps as yours are forged (typed at the prompt, the desktop app included; Remote Control; Slack): `claude -p` runs, the app's own events, schedules, task notices, other sessions and plugins pass untouched with no model call. A `<system-reminder>` the app attaches to your message reaches the agent intact and is not counted as your words. A status line shows "forging…"
+  while it runs (up to a minute or two). Skipped: slash commands, prompts under three words, prompts over 24k
   characters, bash-mode lines. A simple, clear request (the forge answers PASS) shows "Not forged: a simple, clear
   request" and is sent exactly as typed. `forge:` forces a full brief, `raw:` skips the forge (prefix removed).
 - **Goals (`/goal <text>`):** always forged, whatever the size, into one verifiable completion

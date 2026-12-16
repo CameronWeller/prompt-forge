@@ -2,15 +2,19 @@
 
 A Claude Code mod that turns loose prompts into outcome-focused briefs before the agent sees them.
 
-When it matters most (the first prompt of a session, any prompt of 50+ words, and every `/goal`
-you set), your text goes to an isolated, tool-less Opus call that extrapolates what you mean.
-The agent receives only the forged brief:
+When it matters (any prompt a quick check judges would benefit, and every `/goal` you set), your
+text goes to an isolated, tool-less Opus call that extrapolates what you mean. The agent receives
+only the forged brief:
 
 ```
 GIVEN / OUTCOME / WHY / TRACK / SCOPE / RESOURCES / DO / CREW / VERIFY / BOUNDS / ASSUMPTIONS / REPORT
 ```
 
-Everything else runs as typed, with no delay.
+Before that, each prompt you type (three words or more) gets one short call to a small, fast model
+(Haiku) that answers FORGE or PASS: would a brief change the result? There is no rule for the first
+message or for size any more, so a short prompt that carries a lot is caught and a long, clear one
+is left alone. PASS sends your prompt as typed after about a second. If the check fails, prompts of
+50+ words are forged and shorter ones pass.
 
 A typed prompt that is already simple and clear (one reading, a named target, a checkable
 "done", no vague words, one deliverable or a question, nothing destructive or outward-facing) goes
@@ -82,7 +86,7 @@ library copy loads as a session-only plugin and shadows the installed one.
   A transient API error is retried once; if the forge still fails, or a prompt is over 24,000
   characters, your text goes through as typed and a notice says so.
 
-Each forge is one Opus call (high effort), so a forged prompt takes a few seconds to a minute.
+Each prompt you type costs one tiny Haiku call (a one-word answer). Each forge is one Opus call (high effort), so a forged prompt takes a few seconds to a minute.
 
 ## Principles
 
