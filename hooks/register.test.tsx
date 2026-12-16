@@ -5,14 +5,17 @@ const ORIGINAL = 'ship the invite flow so teammates can join'
 const LARGE = 'word '.repeat(60).trim()
 const COMPOSER = { kind: 'composer' }
 
-function stubs(on: any, appended: any[], complete: any = () => ({ value: { isAnswered: true, text: BRIEF } }), sent: string[] = [], logs: string[] = [], turns = 0) {
+const verdict = (text: string) => () => ({ value: { isAnswered: true, text } })
+
+// `complete` answers the Opus forge; `triage` answers the small model that decides whether to forge.
+function stubs(on: any, appended: any[], complete: any = () => ({ value: { isAnswered: true, text: BRIEF } }), sent: string[] = [], logs: string[] = [], turns = 0, triage: any = verdict('FORGE')) {
   const kept = new Map<string, unknown>()
   on('store.set', (_: any, e: any) => (kept.set(e.key, e.value), { value: undefined }))
   on('store.get', (_: any, e: any) => ({ value: kept.get(e.key) }))
   on('store.keys', () => ({ value: [...kept.keys()] }))
   on('store.delete', (_: any, e: any) => (kept.delete(e.key), { value: undefined }))
   on('session.turns', () => ({ value: turns }))
-  on('model.complete', complete)
+  on('model.complete', ($: any, e: any, next: any) => (e.model === 'haiku' ? triage : complete)($, e, next))
   on('ui.status', () => ({ value: undefined }))
   on('ui.toast', () => ({ value: undefined }))
   on('ui.log', (_: any, e: any) => (logs.push(e.text), { value: undefined }))
@@ -101,11 +104,14 @@ test('a typed prompt the desktop app attached a reminder to is forged, and the r
   expect(sent).toEqual([REMINDER + BRIEF])
 })
 
-test('a short reminder-carrying follow-up counts only the words the person typed', async ($, on) => {
+test('a reminder-carrying follow-up is judged only by the words the person typed', async ($, on) => {
   let forged = 0
-  stubs(on, [], () => (forged++, { value: { isAnswered: true, text: BRIEF } }), [], [], 3)
+  const judged: string[] = []
+  stubs(on, [], () => (forged++, { value: { isAnswered: true, text: BRIEF } }), [], [], 3,
+    (_: any, e: any) => (judged.push(e.prompt), { value: { isAnswered: true, text: 'PASS' } }))
   const text = `<system-reminder>${' status'.repeat(80)}</system-reminder>\nMerge and restart`
   const r: any = await submit($, text)
+  expect(judged).toEqual(['Merge and restart'])
   expect(forged).toBe(0)
   expect(r.text).toBe(text)
 })
@@ -164,7 +170,7 @@ test('each decision is logged to the debug log with its reason and origin, never
   await submit($, LARGE, { kind: 'peer' })
   const decisions = logs.filter(l => l.startsWith('prompt-forge decision'))
   expect(decisions).toEqual([
-    'prompt-forge decision: forge (first prompt) origin=composer',
+    'prompt-forge decision: forge (triage) origin=composer',
     'prompt-forge decision: skip (not sent by the person) origin=peer',
   ])
 })
@@ -211,4 +217,80 @@ test('a prompt with no marker carries no MATERIAL section', async ($, on) => {
   stubs(on, [], undefined, sent)
   await submit($, ORIGINAL, COMPOSER, { attachments: [] })
   expect(sent).toEqual([BRIEF])
+})
+
+// Triage: a small model decides whether a prompt benefits from forging, instead of size and position.
+
+test('the first prompt of a session is not forged just for being first', async ($, on) => {
+  let forged = 0
+  stubs(on, [], () => (forged++, { value: { isAnswered: true, text: BRIEF } }), [], [], 0, verdict('PASS'))
+  const r: any = await submit($, 'what does this error mean')
+  expect(forged).toBe(0)
+  expect(r.drop).toBeUndefined()
+  expect(r.text).toBe('what does this error mean')
+})
+
+test('a short follow-up the triage judges worth forging is forged', async ($, on) => {
+  stubs(on, [], undefined, [], [], 7, verdict('FORGE'))
+  const r: any = await submit($, 'add multi-tenant support')
+  expect(r.drop).toContain('the forged version follows')
+})
+
+test('a large prompt the triage judges clear goes through as typed, with no Opus call', async ($, on) => {
+  let forged = 0
+  stubs(on, [], () => (forged++, { value: { isAnswered: true, text: BRIEF } }), [], [], 0, verdict('PASS'))
+  const r: any = await submit($, LARGE)
+  expect(forged).toBe(0)
+  expect(r.drop).toBeUndefined()
+  expect(r.text).toBe(LARGE)
+})
+
+test('the triage is one short call to the small model', async ($, on) => {
+  const calls: any[] = []
+  stubs(on, [], undefined, [], [], 0, (_: any, e: any) => (calls.push(e), { value: { isAnswered: true, text: 'PASS' } }))
+  await submit($, ORIGINAL)
+  expect(calls.length).toBe(1)
+  expect(calls[0].model).toBe('haiku')
+  expect(calls[0].maxTokens <= 10).toBe(true)
+  expect(calls[0].system).toContain('FORGE or PASS')
+})
+
+test('a reply under three words makes no model call at all', async ($, on) => {
+  let calls = 0
+  const count = () => (calls++, { value: { isAnswered: true, text: 'FORGE' } })
+  stubs(on, [], count, [], [], 0, count)
+  const r: any = await submit($, 'go ahead')
+  expect(calls).toBe(0)
+  expect(r.text).toBe('go ahead')
+})
+
+test('forge: and marked material skip the triage', async ($, on) => {
+  let judged = 0
+  stubs(on, [], undefined, [], [], 0, () => (judged++, { value: { isAnswered: true, text: 'PASS' } }))
+  const a: any = await submit($, 'forge: rename foo to bar')
+  const b: any = await submit($, 'some notes\n//PROMPT FORGE: keep above\nuse these')
+  expect(judged).toBe(0)
+  expect(a.drop).toContain('the forged version follows')
+  expect(b.drop).toContain('the forged version follows')
+})
+
+for (const [name, triage] of [
+  ['fails', () => { throw new Error('boom') }],
+  ['is unanswered', () => ({ value: { isAnswered: false, reason: 'api-error' } })],
+  ['answers neither word', verdict('maybe')],
+] as const) {
+  test(`if the triage ${name}, a large prompt is still forged and a small one goes through`, async ($, on) => {
+    stubs(on, [], undefined, [], [], 0, triage)
+    const big: any = await submit($, LARGE)
+    const small: any = await submit($, ORIGINAL)
+    expect(big.drop).toContain('the forged version follows')
+    expect(small.drop).toBeUndefined()
+    expect(small.text).toBe(ORIGINAL)
+  })
+}
+
+test('a triage verdict with stray punctuation or case is read', async ($, on) => {
+  stubs(on, [], undefined, [], [], 0, verdict(' forge.\n'))
+  const r: any = await submit($, ORIGINAL)
+  expect(r.drop).toContain('the forged version follows')
 })
